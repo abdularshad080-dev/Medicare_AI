@@ -1,0 +1,19 @@
+import { PrismaClient } from '@prisma/client';
+import { PrismaMariaDb } from '@prisma/adapter-mariadb';
+import { env } from '../config/env.js';
+
+const url = new URL(env.DATABASE_URL);
+
+const adapter = new PrismaMariaDb({
+  host: url.hostname,
+  port: Number(url.port || 3306),
+  user: decodeURIComponent(url.username),
+  password: decodeURIComponent(url.password),
+  database: url.pathname.slice(1),
+  connectionLimit: 5,
+  // MySQL 8 needs this for password login without TLS. Local development only.
+  allowPublicKeyRetrieval: env.NODE_ENV !== 'production',
+});
+
+// One shared client, so the app reuses one connection pool.
+export const prisma = new PrismaClient({ adapter });

@@ -1,0 +1,524 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+// ---------- Accounts ----------
+enum AccountType {
+  CAREGIVER
+  DOCTOR
+  PATIENT
+}
+
+model User {
+  id           String      @id @default(cuid())
+  email        String      @unique
+  passwordHash String
+  emailVerifiedAt DateTime?
+  fullName     String
+  accountType  AccountType // chooses the home screen only, never grants access
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  disabledAt   DateTime?
+
+  patientProfile    Patient?               @relation("PatientAccount")
+  memberships       CareMember[]
+  sessions          Session[]
+  authTokens        AuthToken[]
+  invitationsSent   Invitation[]
+  uploads           Prescription[]         @relation("Uploader")
+  verifications     Prescription[]         @relation("Verifier")
+  doseLogs          MedicationLog[]
+  clinicalNotes     ClinicalNote[]
+  notifications     Notification[]
+  preferences       NotificationPreference[]
+  pushSubscriptions PushSubscription[]
+  conversations     Conversation[]
+  auditLogs         AuditLog[]
+  consents          ConsentRecord[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique @db.Char(64)
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+enum TokenPurpose {
+  VERIFY_EMAIL
+  RESET_PASSWORD
+}
+
+model AuthToken {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique @db.Char(64)
+  userId    String
+  expiresAt DateTime
+  usedAt    DateTime?
+  purpose   TokenPurpose
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// ---------- Patient ----------
+model Patient {
+  id          String    @id @default(cuid())
+  userId      String?   @unique // optional: a patient never needs an account
+  fullName    String
+  dateOfBirth DateTime? @db.Date
+  gender      String?
+  phone       String?
+  bloodGroup  String?
+  timezone    String    @default("Asia/Kolkata")
+  careNotes   String?   @db.Text
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  archivedAt  DateTime?
+
+  user              User?                    @relation("PatientAccount", fields: [userId], references: [id])
+  members           CareMember[]
+  invitations       Invitation[]
+  allergies         Allergy[]
+  conditions        MedicalCondition[]
+  emergencyContacts EmergencyContact[]
+  clinicalNotes     ClinicalNote[]
+  prescriptions     Prescription[]
+  medications       Medication[]
+  doses             ScheduledDose[]
+  notifications     Notification[]
+  preferences       NotificationPreference[]
+  conversations     Conversation[]
+  auditLogs         AuditLog[]
+  consents          ConsentRecord[]
+}
+
+model Allergy {
+  id        String  @id @default(cuid())
+  patientId String
+  substance String
+  reaction  String?
+  patient   Patient @relation(fields: [patientId], references: [id])
+
+  @@index([patientId])
+}
+
+model MedicalCondition {
+  id          String    @id @default(cuid())
+  patientId   String
+  name        String
+  notes       String?   @db.Text
+  diagnosedOn DateTime? @db.Date
+  resolvedOn  DateTime? @db.Date
+  patient     Patient   @relation(fields: [patientId], references: [id])
+
+  @@index([patientId])
+}
+
+model EmergencyContact {
+  id        String  @id @default(cuid())
+  patientId String
+  name      String
+  relation  String
+  phone     String
+  priority  Int     @default(1)
+  patient   Patient @relation(fields: [patientId], references: [id])
+
+  @@index([patientId])
+}
+
+model ConsentRecord {
+  id            String    @id @default(cuid())
+  patientId     String
+  recordedById  String
+  givenBy       String // the patient, or name and relationship of the guardian
+  purpose       String // e.g. CARE_MANAGEMENT, AI_PROCESSING
+  noticeVersion String
+  grantedAt     DateTime  @default(now())
+  withdrawnAt   DateTime?
+  patient       Patient   @relation(fields: [patientId], references: [id])
+  recordedBy    User      @relation(fields: [recordedById], references: [id])
+
+  @@index([patientId, purpose])
+}
+
+// ---------- Care group ----------
+enum CareRole {
+  PRIMARY_CAREGIVER
+  FAMILY_CAREGIVER
+  DOCTOR
+  PATIENT
+}
+
+enum Permission {
+  VIEW_PATIENT
+  EDIT_PATIENT
+  VIEW_PRESCRIPTIONS
+  UPLOAD_PRESCRIPTIONS
+  VERIFY_PRESCRIPTIONS
+  MANAGE_MEDICATIONS
+  MANAGE_SCHEDULES
+  RECORD_DOSES
+  VIEW_REPORTS
+  WRITE_CLINICAL_NOTES
+  RECEIVE_ALERTS
+  MANAGE_MEMBERS
+  VIEW_EMERGENCY_INFO
+  USE_AI
+}
+
+model CareMember {
+  id        String    @id @default(cuid())
+  patientId String
+  userId    String
+  role      CareRole
+  joinedAt  DateTime  @default(now())
+  revokedAt DateTime?
+
+  patient     Patient                @relation(fields: [patientId], references: [id])
+  user        User                   @relation(fields: [userId], references: [id])
+  permissions CareMemberPermission[]
+
+  @@unique([patientId, userId])
+  @@index([userId])
+}
+
+model CareMemberPermission {
+  memberId   String
+  permission Permission
+  member     CareMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@id([memberId, permission])
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  CANCELLED
+  EXPIRED
+}
+
+model Invitation {
+  id          String           @id @default(cuid())
+  patientId   String
+  invitedById String
+  email       String
+  role        CareRole
+  permissions Json // copied into CareMemberPermission on accept
+  tokenHash   String           @unique @db.Char(64)
+  status      InvitationStatus @default(PENDING)
+  expiresAt   DateTime
+  createdAt   DateTime         @default(now())
+  patient     Patient          @relation(fields: [patientId], references: [id])
+  invitedBy   User             @relation(fields: [invitedById], references: [id])
+
+  @@index([email, status])
+  @@index([patientId, status])
+}
+
+model ClinicalNote {
+  id        String   @id @default(cuid())
+  patientId String
+  authorId  String
+  body      String   @db.Text
+  createdAt DateTime @default(now())
+  patient   Patient  @relation(fields: [patientId], references: [id])
+  author    User     @relation(fields: [authorId], references: [id])
+
+  @@index([patientId, createdAt])
+}
+
+// ---------- Prescriptions ----------
+enum PrescriptionStatus {
+  UPLOADED
+  PROCESSING
+  NEEDS_REVIEW
+  VERIFIED
+  REJECTED
+  FAILED
+}
+
+model Prescription {
+  id           String             @id @default(cuid())
+  patientId    String
+  uploadedById String
+  verifiedById String?
+  fileKey      String             @unique // private storage key, never a public URL
+  mimeType     String
+  sizeBytes    Int
+  sha256       String             @db.Char(64)
+  doctorName   String?
+  issuedOn     DateTime?          @db.Date
+  status       PrescriptionStatus @default(UPLOADED)
+  verifiedData Json?
+  verifiedAt   DateTime?
+  createdAt    DateTime           @default(now())
+
+  patient     Patient                  @relation(fields: [patientId], references: [id])
+  uploadedBy  User                     @relation("Uploader", fields: [uploadedById], references: [id])
+  verifiedBy  User?                    @relation("Verifier", fields: [verifiedById], references: [id])
+  extractions PrescriptionExtraction[]
+  medications Medication[]
+
+  @@index([patientId, status])
+}
+
+model PrescriptionExtraction {
+  id             String       @id @default(cuid())
+  prescriptionId String
+  ocrText        String       @db.LongText
+  structured     Json // AI output with uncertainty flags, never edited
+  modelName      String
+  createdAt      DateTime     @default(now())
+  prescription   Prescription @relation(fields: [prescriptionId], references: [id])
+
+  @@index([prescriptionId])
+}
+
+// ---------- Medications ----------
+enum MedicationStatus {
+  ACTIVE
+  PAUSED
+  COMPLETED
+  DISCONTINUED
+}
+
+model Medication {
+  id             String           @id @default(cuid())
+  patientId      String
+  prescriptionId String?
+  name           String
+  genericName    String?
+  strength       String?
+  form           String?
+  instructions   String?          @db.Text
+  prescribedBy   String?
+  status         MedicationStatus @default(ACTIVE)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  patient      Patient              @relation(fields: [patientId], references: [id])
+  prescription Prescription?        @relation(fields: [prescriptionId], references: [id])
+  schedules    MedicationSchedule[]
+
+  @@index([patientId, status])
+}
+
+enum FrequencyType {
+  DAILY
+  SPECIFIC_DAYS
+  EVERY_N_DAYS
+  AS_NEEDED
+}
+
+model MedicationSchedule {
+  id           String        @id @default(cuid())
+  medicationId String
+  frequency    FrequencyType
+  intervalDays Int?
+  daysOfWeek   Json?
+  startDate    DateTime      @db.Date
+  endDate      DateTime?     @db.Date
+  replacedAt   DateTime? // set when a newer version takes over
+  createdAt    DateTime      @default(now())
+
+  medication Medication      @relation(fields: [medicationId], references: [id])
+  times      ScheduleTime[]
+  doses      ScheduledDose[]
+
+  @@index([medicationId, replacedAt])
+}
+
+model ScheduleTime {
+  id         String             @id @default(cuid())
+  scheduleId String
+  localTime  String             @db.Char(5) // "08:00" in the patient's time zone
+  doseAmount String // "1 tablet", "5 ml"
+  schedule   MedicationSchedule @relation(fields: [scheduleId], references: [id])
+
+  @@unique([scheduleId, localTime])
+}
+
+enum DoseStatus {
+  PENDING
+  TAKEN
+  SKIPPED
+  MISSED
+  UNCONFIRMED
+  CANCELLED
+}
+
+model ScheduledDose {
+  id           String     @id @default(cuid())
+  patientId    String
+  scheduleId   String
+  scheduledAt  DateTime // UTC
+  status       DoseStatus @default(PENDING)
+  snoozedUntil DateTime?
+  // snapshot: history must not change when the medication is edited
+  medicationName String
+  strength       String?
+  doseAmount     String
+
+  patient       Patient            @relation(fields: [patientId], references: [id])
+  schedule      MedicationSchedule @relation(fields: [scheduleId], references: [id])
+  logs          MedicationLog[]
+  notifications Notification[]
+
+  @@unique([scheduleId, scheduledAt])
+  @@index([patientId, scheduledAt])
+  @@index([status, scheduledAt])
+}
+
+enum DoseAction {
+  TAKEN
+  SKIPPED
+  MISSED
+  SNOOZED
+  UNDONE
+}
+enum RecordingMethod {
+  WEB
+  PUSH_ACTION
+  SYSTEM
+}
+
+model MedicationLog {
+  id           String          @id @default(cuid())
+  doseId       String
+  recordedById String?
+  action       DoseAction
+  method       RecordingMethod
+  takenAt      DateTime?
+  note         String?         @db.Text
+  createdAt    DateTime        @default(now())
+  dose         ScheduledDose   @relation(fields: [doseId], references: [id])
+  recordedBy   User?           @relation(fields: [recordedById], references: [id])
+
+  @@index([doseId, createdAt])
+}
+
+// ---------- Notifications ----------
+enum NotificationType {
+  UPCOMING
+  DUE
+  UNCONFIRMED
+  MISSED
+  SNOOZED
+  DAILY_SUMMARY
+  INVITATION
+}
+enum NotificationChannel {
+  IN_APP
+  PUSH
+  EMAIL
+}
+enum DeliveryStatus {
+  QUEUED
+  SENDING
+  SENT
+  FAILED
+  CANCELLED
+}
+
+model Notification {
+  id            String              @id @default(cuid())
+  userId        String
+  patientId     String
+  doseId        String?
+  type          NotificationType
+  channel       NotificationChannel
+  dedupeKey     String              @unique
+  sendAt        DateTime
+  status        DeliveryStatus      @default(QUEUED)
+  attempts      Int                 @default(0)
+  lockedAt      DateTime?
+  lastError     String?             @db.Text
+  readAt        DateTime?
+  createdAt     DateTime            @default(now())
+  user          User                @relation(fields: [userId], references: [id])
+  patient       Patient             @relation(fields: [patientId], references: [id])
+  dose          ScheduledDose?      @relation(fields: [doseId], references: [id])
+
+  @@index([status, sendAt])
+  @@index([userId, readAt])
+}
+
+model NotificationPreference {
+  userId       String
+  patientId    String
+  pushEnabled  Boolean @default(true)
+  dailySummary Boolean @default(false)
+  user         User    @relation(fields: [userId], references: [id])
+  patient      Patient @relation(fields: [patientId], references: [id])
+
+  @@id([userId, patientId])
+}
+
+model PushSubscription {
+  id           String   @id @default(cuid())
+  userId       String
+  endpointHash String   @unique @db.Char(64)
+  endpoint     String   @db.Text
+  p256dh       String
+  auth         String
+  createdAt    DateTime @default(now())
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// ---------- AI and audit ----------
+enum MessageRole {
+  USER
+  ASSISTANT
+}
+
+model Conversation {
+  id        String    @id @default(cuid())
+  userId    String
+  patientId String
+  title     String?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id])
+  patient   Patient   @relation(fields: [patientId], references: [id])
+  messages  Message[]
+
+  @@index([userId, patientId])
+}
+
+model Message {
+  id             String       @id @default(cuid())
+  conversationId String
+  role           MessageRole
+  content        String       @db.Text
+  createdAt      DateTime     @default(now())
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  patientId  String?
+  action     String
+  entityType String
+  entityId   String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+  actor      User?    @relation(fields: [actorId], references: [id])
+  patient    Patient? @relation(fields: [patientId], references: [id])
+
+  @@index([patientId, createdAt])
+  @@index([actorId, createdAt])
+}
