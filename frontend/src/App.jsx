@@ -5,6 +5,7 @@ import AuthPage from './features/auth/AuthPage.jsx';
 import RequireAuth from './features/auth/RequireAuth.jsx';
 import PatientsPage from './features/patients/PatientsPage.jsx';
 import PatientPage from './features/patients/PatientPage.jsx';
+import InvitePage from './features/care-group/InvitePage.jsx';
 
 export default function App() {
   return (
@@ -12,6 +13,7 @@ export default function App() {
       <Route element={<AppLayout />}>
         <Route path="login" element={<AuthPage />} />
         <Route path="status" element={<SystemStatus />} />
+        <Route path="invite" element={<InvitePage />} />
         <Route element={<RequireAuth />}>
           <Route index element={<PatientsPage />} />
           <Route path="patients/:id" element={<PatientPage />} />

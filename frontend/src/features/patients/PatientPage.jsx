@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router';
 import { api } from '../../api/client.js';
 import Card from '../../components/ui/Card.jsx';
 import PatientForm from './PatientForm.jsx';
+import CareGroup from '../care-group/CareGroup.jsx';
 
 export default function PatientPage() {
   const { id } = useParams();
@@ -32,6 +33,9 @@ export default function PatientPage() {
           ? <PatientForm patient={data.patient} submitLabel="Save changes" onSubmit={save} />
           : <p>You can view this profile but not edit it.</p>}
       </Card>
+      {data.permissions.includes('MANAGE_MEMBERS') && (
+        <CareGroup key={id} patientId={id} myPermissions={data.permissions} />
+      )}
     </>
   );
 }

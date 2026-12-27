@@ -6,6 +6,7 @@ import { authRouter } from './modules/auth/auth.routes.js';
 import { patientsRouter } from './modules/patients/patients.routes.js';
 import { healthRouter } from './modules/health/health.routes.js';
 import { errorHandler, notFound } from './middleware/errors.js';
+import { careGroupRouter, invitationRouter } from './modules/care-group/care-group.routes.js';
 
 export const app = express();
 
@@ -16,5 +17,7 @@ app.use(checkOrigin);
 app.use('/api/health', healthRouter);
 app.use('/api/auth', authRouter);
 app.use('/api/patients', patientsRouter);
+app.use('/api/patients/:id', careGroupRouter);
+app.use('/api/invitations', invitationRouter);
 app.use(notFound);
 app.use(errorHandler);
