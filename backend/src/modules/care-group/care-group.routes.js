@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { requireAuth } from '../../middleware/auth.js';
 import { requirePermission } from '../../middleware/permission.js';
 import { validate } from '../../middleware/validate.js';
+import { inviteLimiter } from '../../middleware/rateLimit.js';
 import * as care from './care-group.service.js';
 
 const inviteSchema = z.object({
@@ -26,7 +27,7 @@ const manage = [requireAuth, requirePermission('MANAGE_MEMBERS')];
 careGroupRouter.get('/care-group', manage, async (req, res) => {
   res.json(await care.getCareGroup(req.params.id));
 });
-careGroupRouter.post('/invitations', manage, validate(inviteSchema), async (req, res) => {
+careGroupRouter.post('/invitations', inviteLimiter, manage, validate(inviteSchema), async (req, res) => {
   res.status(201).json({ token: await care.invite(req.user, req.permissions, req.params.id, req.body) });
 });
 careGroupRouter.delete('/invitations/:invitationId', manage, async (req, res) => {
@@ -46,14 +47,28 @@ careGroupRouter.delete('/members/:memberId', manage, async (req, res) => {
 export const invitationRouter = Router();
 invitationRouter.use(requireAuth);
 
-invitationRouter.post('/preview', validate(tokenSchema), async (req, res) => {
+invitationRouter.post('/preview', inviteLimiter, validate(tokenSchema), async (req, res) => {
   const { role, patient, invitedBy } = await care.findInvitation(req.user, req.body.token);
-  res.json({ role, patientName: patient.fullName, invitedBy: invitedBy.fullName });
+  if (!req.user.emailVerified) {
+    return res.json({ requiresVerification: true });
+  }
+  res.json({ role, patientName: patient.fullName, invitedBy: invitedBy.fullName, requiresVerification: false });
 });
-invitationRouter.post('/accept', validate(tokenSchema), async (req, res) => {
+invitationRouter.post('/accept', inviteLimiter, validate(tokenSchema), async (req, res) => {
   res.json(await care.respond(req.user, req.body.token, true));
 });
-invitationRouter.post('/reject', validate(tokenSchema), async (req, res) => {
+invitationRouter.post('/reject', inviteLimiter, validate(tokenSchema), async (req, res) => {
   await care.respond(req.user, req.body.token, false);
+  res.status(204).end();
+});
+
+invitationRouter.get('/', async (req, res) => {
+  res.json({ invitations: await care.listMyInvitations(req.user) });
+});
+invitationRouter.post('/:invitationId/accept', inviteLimiter, async (req, res) => {
+  res.json(await care.respondById(req.user, req.params.invitationId, true));
+});
+invitationRouter.post('/:invitationId/reject', inviteLimiter, async (req, res) => {
+  await care.respondById(req.user, req.params.invitationId, false);
   res.status(204).end();
 });

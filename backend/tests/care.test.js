@@ -2,6 +2,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { app } from '../src/app.js';
 import { prisma } from '../src/lib/prisma.js';
+import { outbox } from '../src/lib/mailer.js';
 
 const server = app.listen(0);
 const base = `http://localhost:${server.address().port}/api`;
@@ -38,8 +39,32 @@ after(async () => {
 test('invite, accept, limit and revoke', async () => {
   const [owner, family, other] = await Promise.all(emails.map(async (email) =>
     (await call('POST', '/auth/register', null, { email, fullName: 'Test User', password: 'long-test-password' })).cookie));
+  const verificationToken = outbox.findLast(
+  (mail) => mail.to === emails[1] && mail.purpose === 'VERIFY_EMAIL'
+).link.split('#')[1];
+
+assert.equal(
+  (await call('POST', '/auth/verify-email', family, { token: verificationToken })).status,
+  204
+);
   const { body } = await call('POST', '/patients', owner, { fullName: 'Sample Patient', consentConfirmed: true });
   const path = `/patients/${body.patient.id}`;
+
+  // An unverified user must not accept an invitation using the old token route.
+const unverifiedInvite = await call(
+  'POST',
+  `${path}/invitations`,
+  owner,
+  { email: emails[2], role: 'FAMILY_CAREGIVER' }
+);
+
+assert.equal(
+  (await call('POST', '/invitations/accept', other, {
+    token: unverifiedInvite.body.token,
+  })).status,
+  403
+);
+
 
   const invite = await call('POST', `${path}/invitations`, owner, { email: emails[1], role: 'FAMILY_CAREGIVER' });
   const { token } = invite.body;

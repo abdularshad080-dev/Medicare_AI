@@ -19,10 +19,14 @@ export function AuthProvider({ children }) {
     const data = await api(`/auth/${mode}`, { method: 'POST', body: form });
     setUser(data.user);
   }
+  async function refresh() {
+    const data = await api('/auth/me').catch(() => null);
+    setUser(data?.user ?? null);
+  }
   async function signOut() {
     await api('/auth/logout', { method: 'POST' });
     setUser(null);
   }
 
-  return <AuthContext.Provider value={{ user, loading, signIn, signOut }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, loading, signIn, signOut, refresh }}>{children}</AuthContext.Provider>;
 }
