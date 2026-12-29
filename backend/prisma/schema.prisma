@@ -31,6 +31,8 @@ model User {
   invitationsSent   Invitation[]
   uploads           Prescription[]         @relation("Uploader")
   verifications     Prescription[]         @relation("Verifier")
+  proposalsCreated  MedicationProposal[]   @relation("ProposalAuthor")
+  proposalsReviewed MedicationProposal[]   @relation("ProposalReviewer")
   doseLogs          MedicationLog[]
   clinicalNotes     ClinicalNote[]
   notifications     Notification[]
@@ -71,18 +73,21 @@ model AuthToken {
 
 // ---------- Patient ----------
 model Patient {
-  id          String    @id @default(cuid())
-  userId      String?   @unique // optional: a patient never needs an account
-  fullName    String
-  dateOfBirth DateTime? @db.Date
-  gender      String?
-  phone       String?
-  bloodGroup  String?
-  timezone    String    @default("Asia/Kolkata")
-  careNotes   String?   @db.Text
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
-  archivedAt  DateTime?
+  id                   String    @id @default(cuid())
+  userId               String?   @unique // linked when patient has their own login
+  fullName             String
+  dateOfBirth          DateTime? @db.Date
+  gender               String?
+  phone                String?
+  bloodGroup           String?
+  timezone             String    @default("Asia/Kolkata")
+  careNotes            String?   @db.Text
+  followUpMinutes      Int       @default(15)
+  escalateAfterMinutes Int       @default(60)
+  showMedicineInPush   Boolean   @default(true)
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  archivedAt           DateTime?
 
   user              User?                    @relation("PatientAccount", fields: [userId], references: [id])
   members           CareMember[]
@@ -93,6 +98,7 @@ model Patient {
   clinicalNotes     ClinicalNote[]
   prescriptions     Prescription[]
   medications       Medication[]
+  proposals         MedicationProposal[]
   doses             ScheduledDose[]
   notifications     Notification[]
   preferences       NotificationPreference[]
@@ -309,8 +315,45 @@ model Medication {
   patient      Patient              @relation(fields: [patientId], references: [id])
   prescription Prescription?        @relation(fields: [prescriptionId], references: [id])
   schedules    MedicationSchedule[]
+  proposals    MedicationProposal[]
 
   @@index([patientId, status])
+}
+
+enum ProposalType {
+  NEW_MEDICATION
+  CHANGE_SCHEDULE
+  CHANGE_STATUS
+}
+
+enum ProposalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+model MedicationProposal {
+  id                 String         @id @default(cuid())
+  patientId          String
+  proposedById       String
+  targetMedicationId String?
+  type               ProposalType
+  proposedData       Json
+  reason             String?        @db.Text
+  status             ProposalStatus @default(PENDING)
+  reviewedById       String?
+  reviewedAt         DateTime?
+  reviewNote         String?        @db.Text
+  createdAt          DateTime       @default(now())
+
+  patient          Patient     @relation(fields: [patientId], references: [id])
+  proposedBy       User        @relation("ProposalAuthor", fields: [proposedById], references: [id])
+  reviewedBy       User?       @relation("ProposalReviewer", fields: [reviewedById], references: [id])
+  targetMedication Medication? @relation(fields: [targetMedicationId], references: [id])
+
+  @@index([patientId, status])
+  @@index([proposedById, status])
 }
 
 enum FrequencyType {
@@ -411,11 +454,14 @@ model MedicationLog {
 enum NotificationType {
   UPCOMING
   DUE
+  FOLLOW_UP
   UNCONFIRMED
+  ESCALATION
   MISSED
   SNOOZED
   DAILY_SUMMARY
   INVITATION
+  PROPOSAL
 }
 enum NotificationChannel {
   IN_APP

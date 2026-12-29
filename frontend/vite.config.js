@@ -3,6 +3,11 @@ import react from '@vitejs/plugin-react';
 
 export default defineConfig({
   plugins: [react()],
-  // In development, /api requests are forwarded to Express (same origin, no CORS).
-  server: { proxy: { '/api': 'http://localhost:4000' } },
+  // host + allowedHosts allow testing on a real phone via an HTTPS tunnel (e.g. cloudflared/ngrok).
+  // /api requests are proxied to Express so cookies and Origin stay same-origin.
+  server: {
+    host: true,
+    allowedHosts: true,
+    proxy: { '/api': 'http://localhost:4000' },
+  },
 });

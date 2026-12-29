@@ -1,16 +1,21 @@
+import { Icon } from './Icons.jsx';
+
 const STATES = {
-  up: { icon: '✓', text: 'Connected' },
-  down: { icon: '✕', text: 'Not connected' },
-  checking: { icon: '…', text: 'Checking' },
+  up: { IconCmp: Icon.CheckCircle, text: 'Connected' },
+  down: { IconCmp: Icon.AlertTriangle, text: 'Not connected' },
+  checking: { IconCmp: Icon.Clock, text: 'Checking…' },
 };
 
-export default function StatusRow({ label, state }) {
-  const { icon, text } = STATES[state];
+export default function StatusRow({ label, description, state }) {
+  const { IconCmp, text } = STATES[state] ?? STATES.checking;
   return (
-    <div className="row">
-      <span>{label}</span>
-      <span className={`status status-${state}`}>
-        <span aria-hidden="true">{icon}</span> {text}
+    <div className="status-row">
+      <div>
+        <div className="status-row-label">{label}</div>
+        {description && <div className="status-row-desc">{description}</div>}
+      </div>
+      <span className={`badge badge-${state === 'up' ? 'green' : state === 'down' ? 'red' : 'slate'}`}>
+        <IconCmp size={13} /> {text}
       </span>
     </div>
   );
